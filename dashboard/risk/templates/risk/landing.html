@@ -1,0 +1,136 @@
+{% extends 'risk/base.html' %}
+{% load risk_extras %}
+
+{% block title %}Dashboard | Credit Risk AI{% endblock %}
+
+{% block content %}
+<div class="text-center mb-5">
+    <h1 class="display-5 fw-bold">AI-powered Credit Risk Assessment</h1>
+    <p class="lead text-muted">Predict loan defaults, explain decisions, and monitor portfolio risk in one place.</p>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-3">
+        <div class="card text-center shadow-sm metric-card h-100">
+            <div class="card-body">
+                <h6 class="text-muted">Total Predictions</h6>
+                <h2 class="fw-bold display-6">{{ total }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card text-center shadow-sm metric-card h-100">
+            <div class="card-body">
+                <h6 class="text-muted">Avg Default Probability</h6>
+                <div class="gauge" style="width: 120px; height: 60px; margin: 0 auto;">
+                    <div class="gauge-needle" id="gauge-needle" style="height: 50px;"></div>
+                </div>
+                <h2 class="fw-bold display-6">{{ avg_prob_percent }}%</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center shadow-sm border-success h-100">
+            <div class="card-body">
+                <h6 class="text-success">Low Risk</h6>
+                <h2 class="fw-bold display-6">{{ low_count }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center shadow-sm border-warning h-100">
+            <div class="card-body">
+                <h6 class="text-warning">Medium</h6>
+                <h2 class="fw-bold display-6">{{ medium_count }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card text-center shadow-sm border-danger h-100">
+            <div class="card-body">
+                <h6 class="text-danger">High</h6>
+                <h2 class="fw-bold display-6">{{ high_count }}</h2>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h5 class="card-title">Portfolio Risk Distribution</h5>
+                <div class="chart-wrapper" style="height: 260px;">
+                    <canvas id="riskDonut"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-body">
+                <h5 class="card-title">Recent Predictions</h5>
+                <table class="table table-hover table-sm">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Probability</th>
+                            <th>Risk</th>
+                            <th>Time</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for p in recent %}
+                        <tr>
+                            <td>{{ p.id }}</td>
+                            <td>{{ p.probability|multiply:100|floatformat:2 }}%</td>
+                            <td>
+                                <span class="badge {% if p.risk_level == 'LOW' %}bg-success{% elif p.risk_level == 'MEDIUM' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                                    {{ p.risk_level }}
+                                </span>
+                            </td>
+                            <td>{{ p.created_at|date:"Y-m-d H:i" }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="4" class="text-center text-muted">No predictions yet. Try making one.</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="d-grid gap-2 d-md-flex justify-content-md-center mb-5">
+    <a class="btn btn-primary btn-lg" href="{% url 'risk:predict' %}"><i class="bi bi-plus-circle me-2"></i>New Prediction</a>
+    <a class="btn btn-outline-primary btn-lg" href="{% url 'risk:analytics' %}"><i class="bi bi-graph-up me-2"></i>Analytics</a>
+</div>
+
+<script id="avg-prob-data" type="application/json">{{ avg_prob_percent }}</script>
+<script id="counts-data" type="application/json">{{ counts_json|safe }}</script>
+<script>
+    const avgProb = parseFloat(document.getElementById('avg-prob-data').textContent);
+    const countsData = JSON.parse(document.getElementById('counts-data').textContent);
+    document.addEventListener('DOMContentLoaded', function() {
+        setGauge(avgProb);
+        const ctx = document.getElementById('riskDonut').getContext('2d');
+        new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(countsData),
+                datasets: [{
+                    data: Object.values(countsData),
+                    backgroundColor: ['rgba(25, 135, 84, 0.8)', 'rgba(255, 193, 7, 0.8)', 'rgba(220, 53, 69, 0.8)'],
+                    borderColor: ['rgba(25, 135, 84, 1)', 'rgba(255, 193, 7, 1)', 'rgba(220, 53, 69, 1)'],
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'right', labels: { color: '#e2e8f0' } } }
+            }
+        });
+    });
+</script>
+{% endblock %}

@@ -1,0 +1,98 @@
+{% extends 'risk/base.html' %}
+{% load risk_extras %}
+
+{% block title %}Analytics | Credit Risk AI{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100 text-center">
+            <div class="card-body">
+                <h6 class="text-muted">Total</h6>
+                <h2 class="fw-bold display-6">{{ total }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100 text-center">
+            <div class="card-body">
+                <h6 class="text-muted">Average Probability</h6>
+                <h2 class="fw-bold display-6">{{ avg_probability|multiply:100|floatformat:2 }}%</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card shadow-sm h-100">
+            <div class="card-body text-center">
+                <h6 class="text-muted">Risk Distribution</h6>
+                <div class="chart-wrapper" style="height: 180px;">
+                    <canvas id="countsChart"></canvas>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mt-4 shadow-sm">
+    <div class="card-body">
+        <h5 class="card-title">Default Probability Trend</h5>
+        <div class="chart-wrapper" style="height: 320px;">
+            <canvas id="riskChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<script id="recent-data" type="application/json">{{ recent_json|safe }}</script>
+<script id="counts-data" type="application/json">{{ counts_json|safe }}</script>
+<script>
+    const recentData = JSON.parse(document.getElementById('recent-data').textContent);
+    const countsData = JSON.parse(document.getElementById('counts-data').textContent);
+    document.addEventListener('DOMContentLoaded', function() {
+        const ctx = document.getElementById('riskChart').getContext('2d');
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: recentData.map((_, i) => i + 1),
+                datasets: [{
+                    label: 'Default Probability',
+                    data: recentData.map(r => r.probability),
+                    borderColor: 'rgba(220, 53, 69, 0.9)',
+                    backgroundColor: 'rgba(220, 53, 69, 0.1)',
+                    fill: true,
+                    tension: 0.3,
+                    pointRadius: 3,
+                    pointBackgroundColor: 'rgba(220, 53, 69, 1)'
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    x: { grid: { color: 'rgba(255, 255, 255, 0.1)' }, ticks: { color: '#94a3b8' } },
+                    y: { beginAtZero: true, max: 1, grid: { color: 'rgba(255, 255, 255, 0.1)' }, ticks: { color: '#94a3b8' } }
+                },
+                plugins: { legend: { display: false } }
+            }
+        });
+
+        const cctx = document.getElementById('countsChart').getContext('2d');
+        new Chart(cctx, {
+            type: 'doughnut',
+            data: {
+                labels: Object.keys(countsData),
+                datasets: [{
+                    data: Object.values(countsData),
+                    backgroundColor: ['rgba(25, 135, 84, 0.8)', 'rgba(255, 193, 7, 0.8)', 'rgba(220, 53, 69, 0.8)'],
+                    borderColor: ['rgba(25, 135, 84, 1)', 'rgba(255, 193, 7, 1)', 'rgba(220, 53, 69, 1)'],
+                    borderWidth: 1
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } }
+            }
+        });
+    });
+</script>
+{% endblock %}

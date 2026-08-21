@@ -1,0 +1,101 @@
+{% extends 'risk/base.html' %}
+{% load risk_extras %}
+
+{% block title %}Model Stats | Credit Risk AI{% endblock %}
+
+{% block content %}
+<div class="text-center mb-5">
+    <h1 class="display-5 fw-bold">Model Performance</h1>
+    <p class="lead text-muted">Validation and test metrics plus the most important features the model uses.</p>
+</div>
+
+{% if model_info %}
+<div class="row g-4 mb-4">
+    <div class="col-md-4">
+        <div class="card text-center shadow-sm h-100">
+            <div class="card-body">
+                <h6 class="text-muted">Model Name</h6>
+                <h4 class="fw-bold">{{ model_info.model }}</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card text-center shadow-sm h-100">
+            <div class="card-body">
+                <h6 class="text-muted">Version</h6>
+                <h4 class="fw-bold">{{ model_info.model_version }}</h4>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card text-center shadow-sm h-100">
+            <div class="card-body">
+                <h6 class="text-muted">Decision Thresholds</h6>
+                <p class="mb-1"><span class="badge bg-success">Low</span> &lt; {{ model_info.probability_thresholds.low }}</p>
+                <p class="mb-1"><span class="badge bg-warning text-dark">Medium</span> &lt; {{ model_info.probability_thresholds.medium }}</p>
+                <p class="mb-0"><span class="badge bg-danger">High</span> &le; {{ model_info.probability_thresholds.high }}</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if metrics %}
+<h3 class="h5 mb-3">Validation Metrics</h3>
+<div class="row g-4 mb-4">
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">Accuracy</h6><h4 class="fw-bold">{{ metrics.val_accuracy|multiply:100|floatformat:2 }}%</h4></div></div>
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">Precision</h6><h4 class="fw-bold">{{ metrics.val_precision|multiply:100|floatformat:2 }}%</h4></div></div>
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">Recall</h6><h4 class="fw-bold">{{ metrics.val_recall|multiply:100|floatformat:2 }}%</h4></div></div>
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">ROC-AUC</h6><h4 class="fw-bold">{{ metrics.val_roc_auc|floatformat:4 }}</h4></div></div>
+</div>
+
+<h3 class="h5 mb-3">Test Metrics</h3>
+<div class="row g-4 mb-4">
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">Accuracy</h6><h4 class="fw-bold">{{ metrics.test_accuracy|multiply:100|floatformat:2 }}%</h4></div></div>
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">Precision</h6><h4 class="fw-bold">{{ metrics.test_precision|multiply:100|floatformat:2 }}%</h4></div></div>
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">Recall</h6><h4 class="fw-bold">{{ metrics.test_recall|multiply:100|floatformat:2 }}%</h4></div></div>
+    <div class="col-md-3"><div class="card text-center shadow-sm p-3"><h6 class="text-muted">ROC-AUC</h6><h4 class="fw-bold">{{ metrics.test_roc_auc|floatformat:4 }}</h4></div></div>
+</div>
+{% else %}
+<div class="alert alert-warning">Metrics not available. Run training first.</div>
+{% endif %}
+
+<div class="card shadow-sm p-4">
+    <h3 class="h5 mb-3">Top Feature Importances</h3>
+    <div class="chart-wrapper" style="height: 360px;">
+        <canvas id="importanceChart"></canvas>
+    </div>
+</div>
+
+<script id="features-data" type="application/json">{{ top_features_json|safe }}</script>
+<script>
+    const featuresData = JSON.parse(document.getElementById('features-data').textContent);
+    document.addEventListener('DOMContentLoaded', function() {
+        const ctx = document.getElementById('importanceChart').getContext('2d');
+        new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: featuresData.map(f => f.feature.replace(/^num__|^cat__/, '').replace(/_/g, ' ')),
+                datasets: [{
+                    label: 'Importance',
+                    data: featuresData.map(f => f.importance),
+                    backgroundColor: 'rgba(13, 110, 253, 0.8)',
+                    borderColor: 'rgba(13, 110, 253, 1)',
+                    borderWidth: 1,
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { grid: { color: 'rgba(255, 255, 255, 0.1)' }, ticks: { color: '#94a3b8' } },
+                    y: { grid: { display: false }, ticks: { color: '#e2e8f0' } }
+                }
+            }
+        });
+    });
+</script>
+{% endblock %}

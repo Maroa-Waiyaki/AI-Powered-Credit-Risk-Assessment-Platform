@@ -1,0 +1,92 @@
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: credit_risk_db
+    env_file:
+      - .env
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mlflow:
+    build: .
+    container_name: credit_risk_mlflow
+    command: >
+      mlflow server
+      --backend-store-uri ${MLFLOW_BACKEND_STORE_URI}
+      --default-artifact-root ${MLFLOW_DEFAULT_ARTIFACT_ROOT}
+      --host 0.0.0.0
+      --port 5000
+    env_file:
+      - .env
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow_artifacts:/mlflow/artifacts
+    depends_on:
+      db:
+        condition: service_healthy
+
+  train:
+    build: .
+    container_name: credit_risk_train
+    command: python -m src.train
+    env_file:
+      - .env
+    volumes:
+      - .:/app
+      - ./artifacts:/app/artifacts
+      - ./data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+      mlflow:
+        condition: service_started
+    restart: "no"
+
+  api:
+    build: .
+    container_name: credit_risk_api
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+    volumes:
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      train:
+        condition: service_completed_successfully
+
+  dashboard:
+    build: .
+    container_name: credit_risk_dashboard
+    command: >
+      sh -c "python dashboard/manage.py migrate --noinput &&
+             python dashboard/manage.py seed_demo &&
+             python dashboard/manage.py runserver 0.0.0.0:8080"
+    env_file:
+      - .env
+    ports:
+      - "8081:8080"
+    volumes:
+      - .:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      train:
+        condition: service_completed_successfully
+      api:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  mlflow_artifacts:

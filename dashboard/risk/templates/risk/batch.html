@@ -1,0 +1,121 @@
+{% extends 'risk/base.html' %}
+{% load risk_extras %}
+
+{% block title %}Batch Prediction | Credit Risk AI{% endblock %}
+
+{% block content %}
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card shadow-sm p-4">
+            <h2 class="mb-4 h4"><i class="bi bi-file-earmark-arrow-up me-2"></i>Batch Prediction</h2>
+            <p class="text-muted">Upload a CSV with multiple applicants. The CSV columns must match the model feature names.</p>
+            {% if error %}
+            <div class="alert alert-danger">{{ error }}</div>
+            {% endif %}
+            <form id="batchForm" method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="mb-3">
+                    <label class="form-label" for="{{ form.csv_file.id_for_label }}">{{ form.csv_file.label }}</label>
+                    {{ form.csv_file }}
+                </div>
+                <div class="d-grid gap-2">
+                    <button type="submit" class="btn btn-primary w-100" name="download" value="0"><i class="bi bi-lightning-charge me-2"></i>Predict Batch</button>
+                    <button type="submit" class="btn btn-outline-primary w-100" name="download" value="1"><i class="bi bi-download me-2"></i>Predict &amp; Download CSV</button>
+                </div>
+            </form>
+
+            <div id="progressArea" class="mt-3 d-none">
+                <div class="d-flex justify-content-between mb-1">
+                    <span class="text-muted" id="progressLabel">Predicting, please wait...</span>
+                    <span id="progressPercent" class="text-muted">0%</span>
+                </div>
+                <div class="progress" style="height: 20px;">
+                    <div id="progressBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                </div>
+            </div>
+
+            <script>
+                (function() {
+                    const form = document.getElementById('batchForm');
+                    const progressArea = document.getElementById('progressArea');
+                    const progressBar = document.getElementById('progressBar');
+                    const progressPercent = document.getElementById('progressPercent');
+                    const progressLabel = document.getElementById('progressLabel');
+                    const buttons = form.querySelectorAll('button');
+
+                    form.addEventListener('submit', function(e) {
+                        const fileInput = form.querySelector('input[name="csv_file"]');
+                        const file = fileInput ? fileInput.files[0] : null;
+                        const isDownload = form.querySelector('button[name="download"][value="1"]:active') !== null
+                            || document.activeElement && document.activeElement.value === '1';
+
+                        progressLabel.textContent = isDownload
+                            ? 'Preparing CSV download, please wait...'
+                            : 'Predicting, please wait...';
+
+                        progressArea.classList.remove('d-none');
+                        buttons.forEach(btn => btn.disabled = true);
+
+                        const rows = file ? Math.max(1, Math.round(file.size / 55)) : 1;
+                        const duration = Math.max(2000, Math.min(rows * 120, 12000));
+                        const start = performance.now();
+
+                        function frame() {
+                            const elapsed = performance.now() - start;
+                            const pct = Math.min(100, (elapsed / duration) * 100);
+                            progressBar.style.width = pct + '%';
+                            progressPercent.textContent = Math.round(pct) + '%';
+                            if (pct < 100) requestAnimationFrame(frame);
+                        }
+                        requestAnimationFrame(frame);
+                    });
+                })();
+            </script>
+        </div>
+    </div>
+
+    <div class="col-lg-7">
+        {% if results %}
+        <div class="card shadow-sm p-4">
+            <h4 class="h5 mb-3">Batch Results</h4>
+            <div class="row g-2 mb-3">
+                <div class="col-4"><div class="card text-center p-2"><h6 class="text-muted">Total</h6><strong>{{ summary.predicted }}</strong></div></div>
+                <div class="col-4"><div class="card text-center p-2 border-success"><h6 class="text-success">Low</h6><strong>{{ summary.low }}</strong></div></div>
+                <div class="col-4"><div class="card text-center p-2 border-danger"><h6 class="text-danger">High</h6><strong>{{ summary.high }}</strong></div></div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-sm align-middle">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Probability</th>
+                            <th>Risk</th>
+                            <th>Recommendation</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in results %}
+                        <tr>
+                            <td>{{ r.id }}</td>
+                            <td>{{ r.probability|multiply:100|floatformat:2 }}%</td>
+                            <td>
+                                <span class="badge {% if r.risk_level == 'LOW' %}bg-success{% elif r.risk_level == 'MEDIUM' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                                    {{ r.risk_level }}
+                                </span>
+                            </td>
+                            <td>{{ r.recommendation }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% else %}
+        <div class="card shadow-sm p-5 text-center text-muted">
+            <i class="bi bi-upload display-4 mb-3"></i>
+            <p>Upload a CSV to get batch predictions for multiple applicants.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,204 @@
+/* Credit Risk AI — polished dashboard theme with light/dark support */
+
+:root {
+    --primary: #0d6efd;
+    --primary-dark: #0a58ca;
+    --accent: #00d2ff;
+    --success: #198754;
+    --warning: #ffc107;
+    --danger: #dc3545;
+    --bg: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    --surface: #ffffff;
+    --panel: rgba(255, 255, 255, 0.08);
+    --panel-solid: #1e293b;
+    --text: #e2e8f0;
+    --text-muted: #94a3b8;
+    --border: rgba(255, 255, 255, 0.12);
+    --input-bg: rgba(255, 255, 255, 0.06);
+    --input-border: rgba(255, 255, 255, 0.15);
+    --input-focus-bg: rgba(255, 255, 255, 0.1);
+    --table-hover: rgba(255, 255, 255, 0.05);
+    --chart-bg: rgba(255, 255, 255, 0.04);
+    --chart-grid: rgba(255, 255, 255, 0.1);
+    --chart-tick: #94a3b8;
+    --gauge-needle: #fff;
+}
+
+html[data-theme="light"] {
+    --bg: linear-gradient(135deg, #f1f5f9 0%, #e2e8f0 100%);
+    --surface: #ffffff;
+    --panel: #ffffff;
+    --panel-solid: #ffffff;
+    --text: #0f172a;
+    --text-muted: #475569;
+    --border: rgba(0, 0, 0, 0.08);
+    --input-bg: #ffffff;
+    --input-border: rgba(0, 0, 0, 0.15);
+    --input-focus-bg: #ffffff;
+    --table-hover: rgba(0, 0, 0, 0.04);
+    --chart-bg: #ffffff;
+    --chart-grid: rgba(0, 0, 0, 0.1);
+    --chart-tick: #475569;
+    --gauge-needle: #0f172a;
+}
+
+body {
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
+}
+
+.navbar {
+    background: linear-gradient(90deg, var(--primary) 0%, var(--primary-dark) 100%);
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
+}
+
+.navbar-brand, .nav-link, .theme-toggle {
+    color: #fff !important;
+}
+
+.theme-toggle {
+    background: transparent;
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    border-radius: 2rem;
+    padding: 0.35rem 0.85rem;
+    transition: background 0.2s;
+}
+
+.theme-toggle:hover {
+    background: rgba(255, 255, 255, 0.15);
+}
+
+.card {
+    background: var(--panel);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    color: var(--text);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+
+html[data-theme="light"] .card:hover {
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.1);
+}
+
+.card h6, h6.text-muted {
+    color: var(--text-muted) !important;
+    text-transform: uppercase;
+    font-size: 0.75rem;
+    letter-spacing: 0.08em;
+}
+
+.metric-card {
+    position: relative;
+    overflow: hidden;
+}
+
+.metric-card::after {
+    content: '';
+    position: absolute;
+    top: -50%;
+    right: -50%;
+    width: 120%;
+    height: 120%;
+    background: radial-gradient(circle, var(--text) 0%, transparent 60%);
+    opacity: 0.06;
+    pointer-events: none;
+}
+
+.gauge {
+    position: relative;
+    width: 180px;
+    height: 90px;
+    margin: 0 auto 1rem;
+    border-radius: 180px 180px 0 0;
+    background: conic-gradient(
+        from 180deg at 50% 100%,
+        var(--success) 0deg 72deg,
+        var(--warning) 72deg 144deg,
+        var(--danger) 144deg 180deg,
+        transparent 180deg
+    );
+}
+
+.gauge-needle {
+    position: absolute;
+    bottom: 0;
+    left: 50%;
+    width: 4px;
+    height: 80px;
+    background: var(--gauge-needle);
+    transform-origin: bottom center;
+    transform: rotate(0deg);
+    border-radius: 2px;
+    box-shadow: 0 0 10px rgba(0,0,0,0.5);
+}
+
+.badge-large {
+    font-size: 1rem;
+    padding: 0.5rem 1rem;
+    border-radius: 0.5rem;
+}
+
+.form-control, .form-select {
+    background: var(--input-bg);
+    border: 1px solid var(--input-border);
+    color: var(--text);
+}
+
+.form-control:focus, .form-select:focus {
+    background: var(--input-focus-bg);
+    border-color: var(--accent);
+    color: var(--text);
+    box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+}
+
+.btn-primary {
+    background: linear-gradient(90deg, var(--primary) 0%, var(--primary-dark) 100%);
+    border: none;
+    box-shadow: 0 4px 14px rgba(13, 110, 253, 0.4);
+}
+
+.btn-primary:hover {
+    background: linear-gradient(90deg, var(--primary-dark) 0%, var(--primary) 100%);
+    box-shadow: 0 6px 20px rgba(13, 110, 253, 0.5);
+}
+
+.table {
+    color: var(--text);
+    --bs-table-bg: transparent;
+    --bs-table-border-color: var(--border);
+}
+
+.table-hover tbody tr:hover {
+    background-color: var(--table-hover);
+}
+
+.table th {
+    color: var(--text-muted);
+}
+
+footer {
+    color: var(--text-muted);
+}
+
+.chart-wrapper {
+    background: var(--chart-bg);
+    border-radius: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+}
+
+.text-muted {
+    color: var(--text-muted) !important;
+}
+
+.card-title, .h5, .h6, .display-6 {
+    color: var(--text);
+}

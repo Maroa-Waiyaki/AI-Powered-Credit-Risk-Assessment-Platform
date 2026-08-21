@@ -1,0 +1,72 @@
+{% extends 'risk/base.html' %}
+{% load risk_extras %}
+
+{% block title %}New Application | Credit Risk AI{% endblock %}
+
+{% block content %}
+<div class="row g-4 align-items-start">
+    <div class="col-xl-7">
+        <div class="card shadow-sm p-4">
+            <h2 class="mb-4 h4"><i class="bi bi-file-earmark-text me-2"></i>New Loan Application</h2>
+            {% if error %}
+            <div class="alert alert-danger">{{ error }}</div>
+            {% endif %}
+            <form method="post">
+                {% csrf_token %}
+                <div class="row g-3">
+                    {% for field in form %}
+                    <div class="col-md-6">
+                        <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                    </div>
+                    {% endfor %}
+                </div>
+                <button type="submit" class="btn btn-primary mt-4 w-100"><i class="bi bi-lightning-charge me-2"></i>Assess Risk</button>
+            </form>
+        </div>
+    </div>
+
+    <div class="col-xl-5">
+        {% if result %}
+        <div class="card shadow-sm border-{% if result.risk_level == 'LOW' %}success{% elif result.risk_level == 'MEDIUM' %}warning{% else %}danger{% endif %}">
+            <div class="card-body text-center">
+                <h4 class="card-title h5">Risk Assessment</h4>
+                <div class="gauge mb-3">
+                    <div class="gauge-needle" id="gauge-needle"></div>
+                </div>
+                <h2 class="fw-bold mb-1">{{ result.probability|multiply:100|floatformat:2 }}%</h2>
+                <p class="text-muted">Probability of Default</p>
+                <div class="d-flex justify-content-center gap-2 mb-3">
+                    <span class="badge badge-large {% if result.risk_level == 'LOW' %}bg-success{% elif result.risk_level == 'MEDIUM' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
+                        {{ result.risk_level }}
+                    </span>
+                    <span class="badge badge-large bg-primary">{{ result.recommendation }}</span>
+                </div>
+                <hr class="border-light">
+                <div class="chart-wrapper" style="height: 260px;">
+                    <canvas id="shapChart"></canvas>
+                </div>
+                <p class="text-muted small mt-2">SHAP-style top risk drivers</p>
+            </div>
+        </div>
+
+        <script id="explanation-data" type="application/json">{{ explanation_json|safe }}</script>
+        <script id="probability-data" type="application/json">{{ result.probability|multiply:100 }}</script>
+        <script>
+            const explanationData = JSON.parse(document.getElementById('explanation-data').textContent);
+            const probPercent = parseFloat(document.getElementById('probability-data').textContent);
+            document.addEventListener('DOMContentLoaded', function() {
+                renderShapChart('shapChart', explanationData);
+                setGauge(probPercent);
+            });
+        </script>
+        {% else %}
+        <div class="card shadow-sm p-5 text-center text-muted">
+            <i class="bi bi-clipboard-data display-4 mb-3"></i>
+            <p>Fill in the application form to see the AI-powered risk assessment and SHAP explanation.</p>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
