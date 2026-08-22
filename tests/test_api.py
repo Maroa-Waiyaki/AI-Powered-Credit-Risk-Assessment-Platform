@@ -80,3 +80,35 @@ def test_batch_save_progress_completes(client):
 def test_batch_save_progress_unknown_job(client):
     response = client.get("/batch-save-progress/does-not-exist")
     assert response.status_code == 404
+
+
+def test_list_models(client):
+    response = client.get("/models")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["champion"] in {"XGBoost", "CatBoost", "LightGBM"}
+    model_types = {m["model_type"] for m in body["models"]}
+    assert body["champion"] in model_types
+    assert any(m["is_champion"] for m in body["models"])
+
+
+def test_predict_with_explicit_model_type(client):
+    models = client.get("/models").json()["models"]
+    for model in models:
+        response = client.post(
+            "/predict",
+            params={"model_type": model["model_type"]},
+            json=SAMPLE_APPLICATION,
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["model_name"] == model["display_name"]
+
+
+def test_predict_with_unknown_model_type_returns_400(client):
+    response = client.post(
+        "/predict",
+        params={"model_type": "NotAModel"},
+        json=SAMPLE_APPLICATION,
+    )
+    assert response.status_code == 400

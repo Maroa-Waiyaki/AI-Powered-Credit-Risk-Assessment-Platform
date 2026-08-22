@@ -11,7 +11,7 @@ from typing import Any, List, Optional
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -27,13 +27,27 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Shared state
-pipeline: Any = None
-classifier: Any = None
-preprocessor: Any = None
-feature_names: List[str] = []
-explainer: Optional[Any] = None
-_model_name = "CreditRiskXGBoost"
+# _models maps model_type (e.g. "XGBoost") -> {pipeline, classifier, preprocessor,
+# feature_names, explainer}. Populated at startup with every model trained by
+# src.train, so the API/dashboard can offer a model-selection dropdown.
+_models: dict = {}
+_champion_type: Optional[str] = None
 _model_version = "1.0.0"
+
+
+def _model_display_name(model_type: str) -> str:
+    return f"CreditRisk{model_type}"
+
+
+def _resolve_model(model_type: Optional[str]) -> dict:
+    key = model_type or _champion_type
+    if key not in _models:
+        available = ", ".join(_models.keys())
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown model_type '{model_type}'. Available: {available}",
+        )
+    return _models[key]
 
 # In-memory tracking of background batch-save jobs: job_id -> {total, saved, status, updated_at}
 _batch_jobs: dict = {}
@@ -61,8 +75,11 @@ def _risk_recommendation(probability: float):
     return "HIGH", "REJECT"
 
 
-def _build_explanation(preprocessed_row):
+def _build_explanation(model_bundle: dict, preprocessed_row):
     """Return top drivers as a list of dicts. Falls back to global feature importances if SHAP fails."""
+    explainer = model_bundle["explainer"]
+    feature_names = model_bundle["feature_names"]
+    classifier = model_bundle["classifier"]
     try:
         if explainer is not None:
             shap_values = explainer.shap_values(preprocessed_row)
@@ -98,7 +115,11 @@ def _build_explanation(preprocessed_row):
     ]
 
 
-def _predict_one(app: LoanApplication) -> dict:
+def _predict_one(app: LoanApplication, model_type: Optional[str] = None) -> dict:
+    model_bundle = _resolve_model(model_type)
+    pipeline = model_bundle["pipeline"]
+    preprocessor = model_bundle["preprocessor"]
+
     df = pd.DataFrame([app.model_dump()])
     # Turn explicit Nones / NaNs into proper numpy NaNs so the fitted
     # SimpleImputers (median for numeric, most_frequent for categorical) run.
@@ -108,8 +129,15 @@ def _predict_one(app: LoanApplication) -> dict:
     probability = _to_finite(raw_prob)
     prediction = int(probability >= 0.5)
     risk, recommendation = _risk_recommendation(probability)
-    preprocessed = preprocessor.transform(df)
-    explanation = _build_explanation(preprocessed)
+
+    # Run the same cleaning/imputation/feature-engineering steps the pipeline
+    # uses internally (everything before "preprocessor"/"classifier") so the
+    # preprocessor sees the extended (raw + engineered) feature set it was fit on.
+    engineered_df = df
+    for _, step in pipeline.steps[:-2]:
+        engineered_df = step.transform(engineered_df)
+    preprocessed = preprocessor.transform(engineered_df)
+    explanation = _build_explanation(model_bundle, preprocessed)
     return {
         **app.model_dump(),
         "probability": probability,
@@ -117,32 +145,61 @@ def _predict_one(app: LoanApplication) -> dict:
         "risk_level": risk,
         "recommendation": recommendation,
         "explanation": explanation,
+        "model_type": model_bundle["model_type"],
     }
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    global pipeline, classifier, preprocessor, feature_names, explainer, _model_name, _model_version
-    model_path = MODELS_DIR / "pipeline.joblib"
-    if not model_path.exists():
-        raise RuntimeError(f"Trained model not found at {model_path}. Run training first.")
-    logger.info("Loading model from %s", model_path)
-    pipeline = joblib.load(model_path)
-    preprocessor = pipeline.named_steps["preprocessor"]
-    classifier = pipeline.named_steps["classifier"]
-    feature_names = list(preprocessor.get_feature_names_out())
+    global _models, _champion_type, _model_version
     _model_version = os.getenv("MODEL_VERSION", "1.0.0")
 
-    # Initialise SHAP
-    try:
-        import shap
-        booster = classifier.get_booster()
-        booster.feature_names = feature_names
-        explainer = shap.TreeExplainer(booster)
-        logger.info("SHAP TreeExplainer initialised")
-    except Exception as e:
-        logger.warning("SHAP not available: %s", e)
-        explainer = None
+    # The training pipeline picks a "champion" among XGBoost/CatBoost/LightGBM
+    # and records which one won (plus every model_type it trained) in
+    # champion_info.json - reflect that here instead of hardcoding one model.
+    champion_info_path = MODELS_DIR / "champion_info.json"
+    if not champion_info_path.exists():
+        raise RuntimeError(f"{champion_info_path} not found. Run training first.")
+    champion_info = json.loads(champion_info_path.read_text())
+    _champion_type = champion_info.get("model_type")
+    available_types = champion_info.get("available_models") or [_champion_type]
+
+    import shap
+
+    for model_type in available_types:
+        per_model_path = MODELS_DIR / f"pipeline_{model_type.lower()}.joblib"
+        # The champion is also saved as the generic pipeline.joblib; fall back
+        # to that if a per-model file isn't present for some reason.
+        model_path = per_model_path if per_model_path.exists() else MODELS_DIR / "pipeline.joblib"
+        if not model_path.exists():
+            logger.warning("Model artifact for %s not found at %s; skipping.", model_type, model_path)
+            continue
+        logger.info("Loading %s model from %s", model_type, model_path)
+        model_pipeline = joblib.load(model_path)
+        model_preprocessor = model_pipeline.named_steps["preprocessor"]
+        model_classifier = model_pipeline.named_steps["classifier"]
+        model_feature_names = list(model_preprocessor.get_feature_names_out())
+
+        # shap.TreeExplainer accepts the fitted sklearn-style classifier directly
+        # and works generically across XGBoost, LightGBM and CatBoost.
+        try:
+            model_explainer = shap.TreeExplainer(model_classifier)
+        except Exception as e:
+            logger.warning("SHAP not available for %s: %s", model_type, e)
+            model_explainer = None
+
+        _models[model_type] = {
+            "model_type": model_type,
+            "pipeline": model_pipeline,
+            "preprocessor": model_preprocessor,
+            "classifier": model_classifier,
+            "feature_names": model_feature_names,
+            "explainer": model_explainer,
+        }
+        logger.info("%s ready (champion=%s)", model_type, model_type == _champion_type)
+
+    if _champion_type not in _models:
+        raise RuntimeError(f"Champion model '{_champion_type}' could not be loaded.")
 
     # Ensure tables exist
     Base.metadata.create_all(bind=engine)
@@ -151,7 +208,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Credit Risk Decisioning API",
-    description="Production-style credit risk prediction API powered by XGBoost.",
+    description="Production-style credit risk prediction API, serving the best of XGBoost/CatBoost/LightGBM selected during training.",
     version=_model_version,
     lifespan=lifespan,
 )
@@ -165,22 +222,49 @@ def health(db: Session = Depends(get_db)):
         raise HTTPException(status_code=503, detail=f"Database unavailable: {e}")
     return {
         "status": "ok",
-        "model": _model_name,
+        "model": _model_display_name(_champion_type),
         "model_version": _model_version,
+        "champion_model_type": _champion_type,
+        "available_model_types": list(_models.keys()),
         "probability_thresholds": {"low": 0.30, "medium": 0.60, "high": 1.0},
     }
 
 
+@app.get("/models")
+def list_models():
+    """List every trained model_type available for inference selection (e.g. for a
+    frontend dropdown), along with its validation metrics and champion status."""
+    comparison_path = MODELS_DIR / "model_comparison.json"
+    comparison = json.loads(comparison_path.read_text()) if comparison_path.exists() else {}
+    return {
+        "champion": _champion_type,
+        "models": [
+            {
+                "model_type": model_type,
+                "display_name": _model_display_name(model_type),
+                "is_champion": model_type == _champion_type,
+                "metrics": comparison.get(model_type, {}),
+            }
+            for model_type in _models.keys()
+        ],
+    }
+
+
 @app.post("/predict", response_model=PredictionResponse)
-def predict(app_data: LoanApplication, db: Session = Depends(get_db)):
-    result = _predict_one(app_data)
+def predict(
+    app_data: LoanApplication,
+    db: Session = Depends(get_db),
+    model_type: Optional[str] = Query(default=None, description="XGBoost, CatBoost, or LightGBM. Defaults to the champion model."),
+):
+    result = _predict_one(app_data, model_type=model_type)
+    model_name = _model_display_name(result["model_type"])
     record = Prediction(
         input_data=app_data.model_dump(),
         probability=result["probability"],
         risk_level=result["risk_level"],
         recommendation=result["recommendation"],
         explanation=result["explanation"],
-        model_name=_model_name,
+        model_name=model_name,
         model_version=_model_version,
     )
     db.add(record)
@@ -189,13 +273,13 @@ def predict(app_data: LoanApplication, db: Session = Depends(get_db)):
     return PredictionResponse(
         id=record.id,
         created_at=record.created_at,
-        **result,
+        **{k: v for k, v in result.items() if k != "model_type"},
         model_name=record.model_name,
         model_version=record.model_version,
     )
 
 
-def _save_batch_background(job_id: str, applications: list, results: list):
+def _save_batch_background(job_id: str, applications: list, results: list, model_name: str):
     db = SessionLocal()
     try:
         total = len(results)
@@ -209,7 +293,7 @@ def _save_batch_background(job_id: str, applications: list, results: list):
                     risk_level=res["risk_level"],
                     recommendation=res["recommendation"],
                     explanation=[],
-                    model_name=_model_name,
+                    model_name=model_name,
                     model_version=_model_version,
                 )
                 for app, res in zip(chunk_apps, chunk_results)
@@ -230,12 +314,19 @@ def _save_batch_background(job_id: str, applications: list, results: list):
 
 
 @app.post("/batch-predict")
-def batch_predict(payload: BatchPredictionRequest, background_tasks: BackgroundTasks):
+def batch_predict(
+    payload: BatchPredictionRequest,
+    background_tasks: BackgroundTasks,
+    model_type: Optional[str] = Query(default=None, description="XGBoost, CatBoost, or LightGBM. Defaults to the champion model."),
+):
+    model_bundle = _resolve_model(model_type)
+    model_name = _model_display_name(model_bundle["model_type"])
+
     applications = payload.applications
     df = pd.DataFrame([app.model_dump() for app in applications])
     df = df.where(pd.notna(df), np.nan)
     df[NUMERIC_FEATURES] = df[NUMERIC_FEATURES].apply(pd.to_numeric, errors="coerce")
-    raw_preds, raw_probs = predict_batch(df)
+    raw_preds, raw_probs = predict_batch(df, model_type=model_bundle["model_type"])
 
     results = []
     for app, prob in zip(applications, raw_probs):
@@ -247,7 +338,7 @@ def batch_predict(payload: BatchPredictionRequest, background_tasks: BackgroundT
             risk_level=risk,
             recommendation=recommendation,
             explanation=[],
-            model_name=_model_name,
+            model_name=model_name,
             model_version=_model_version,
         ))
 
@@ -256,7 +347,7 @@ def batch_predict(payload: BatchPredictionRequest, background_tasks: BackgroundT
     _cleanup_stale_batch_jobs()
     job_id = str(uuid.uuid4())
     _batch_jobs[job_id] = {"total": len(results), "saved": 0, "status": "running", "updated_at": time.time()}
-    background_tasks.add_task(_save_batch_background, job_id, applications, result_dicts)
+    background_tasks.add_task(_save_batch_background, job_id, applications, result_dicts, model_name)
 
     return {"predicted": len(results), "results": result_dicts, "job_id": job_id}
 
@@ -290,7 +381,7 @@ def model_info():
     if metrics_path.exists():
         metrics = json.loads(metrics_path.read_text())
     return {
-        "model_name": _model_name,
+        "model_name": _model_display_name(_champion_type),
         "model_version": _model_version,
         "features": {
             "numeric": [

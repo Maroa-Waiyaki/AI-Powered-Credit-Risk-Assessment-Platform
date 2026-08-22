@@ -9,7 +9,7 @@ class Prediction(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
-    model_name = Column(String(128), default="CreditRiskXGBoost")
+    model_name = Column(String(128), default="CreditRiskModel")
     model_version = Column(String(32), default="1.0.0")
     input_data = Column(JSON, nullable=False)
     probability = Column(Float, nullable=False)

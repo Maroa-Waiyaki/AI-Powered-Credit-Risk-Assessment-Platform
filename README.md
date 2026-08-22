@@ -2,12 +2,15 @@
 
 A production-style, end-to-end machine learning system for credit risk assessment and loan default prediction.
 
+> **Full technical documentation:** see [`notebooks/02_project_documentation.ipynb`](notebooks/02_project_documentation.ipynb) for a complete, step-by-step walkthrough of every part of this system (data pipeline, training, API, batch processing, dashboard, database, tests, and a chronological changelog of everything implemented).
+
 ## What this project demonstrates
 
 - **EDA and feature engineering** in a reusable `src` package
-- **XGBoost** binary classification with MLflow tracking
+- **XGBoost** binary classification with MLflow tracking, tuned for class imbalance via dynamic `scale_pos_weight`
 - **SHAP**-style model explainability
 - **FastAPI** prediction service with PostgreSQL persistence
+- **Vectorized batch prediction** with background database saving and live progress tracking (no request timeouts, no blocking)
 - **Django** dashboard for business users
 - **Docker Compose** orchestration for local and cloud-ready deployment
 - Automated **tests** and CI/CD scaffolding

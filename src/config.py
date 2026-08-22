@@ -27,3 +27,12 @@ CATEGORICAL_FEATURES = [
     "loan_grade",
     "cb_person_default_on_file",
 ]
+
+# Additional features derived by src.features.FeatureEngineer from the raw
+# fields above. These are internal to the training/serving pipeline only -
+# the public API/dashboard input schema is unaffected, since they are always
+# computed automatically from the raw NUMERIC_FEATURES/CATEGORICAL_FEATURES.
+from src.features import ENGINEERED_NUMERIC_FEATURES, ENGINEERED_CATEGORICAL_FEATURES  # noqa: E402
+
+ALL_NUMERIC_FEATURES = NUMERIC_FEATURES + ENGINEERED_NUMERIC_FEATURES
+ALL_CATEGORICAL_FEATURES = CATEGORICAL_FEATURES + ENGINEERED_CATEGORICAL_FEATURES

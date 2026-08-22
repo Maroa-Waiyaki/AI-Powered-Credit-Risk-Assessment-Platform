@@ -37,6 +37,17 @@ def _api_is_healthy(timeout: int = 10):
     return False
 
 
+def _get_available_models():
+    """Fetch the list of trained models (for a model-selection dropdown) from
+    the API. Falls back to an empty list if the API is unreachable."""
+    try:
+        r = httpx.get(f"{API_URL}/models", timeout=5)
+        r.raise_for_status()
+        return r.json().get("models", [])
+    except Exception:
+        return []
+
+
 def landing(request):
     total = CreditPrediction.objects.count()
     avg_prob = CreditPrediction.objects.aggregate(avg=Avg("probability"))["avg"] or 0.0
@@ -62,12 +73,15 @@ def landing(request):
 def predict_view(request):
     result = None
     error = None
+    available_models = _get_available_models()
+    selected_model = request.POST.get("model_type") or ""
     if request.method == "POST":
         form = LoanApplicationForm(request.POST)
         if form.is_valid():
             if _api_is_healthy(timeout=5):
                 try:
-                    r = httpx.post(f"{API_URL}/predict", json=form.cleaned_data, timeout=30)
+                    params = {"model_type": selected_model} if selected_model else {}
+                    r = httpx.post(f"{API_URL}/predict", params=params, json=form.cleaned_data, timeout=30)
                     r.raise_for_status()
                     result = r.json()
                 except Exception as e:
@@ -77,7 +91,14 @@ def predict_view(request):
     else:
         form = LoanApplicationForm()
     explanation_json = json.dumps(result.get("explanation", [])) if result else "[]"
-    return render(request, "risk/predict.html", {"form": form, "result": result, "explanation_json": explanation_json, "error": error})
+    return render(request, "risk/predict.html", {
+        "form": form,
+        "result": result,
+        "explanation_json": explanation_json,
+        "error": error,
+        "available_models": available_models,
+        "selected_model": selected_model,
+    })
 
 
 def history(request):
@@ -138,6 +159,8 @@ def batch_predict(request):
     summary = None
     records = None
     job_id = None
+    available_models = _get_available_models()
+    selected_model = request.POST.get("model_type") or ""
     if request.method == "POST":
         form = BatchPredictionForm(request.POST, request.FILES)
         if form.is_valid():
@@ -176,7 +199,8 @@ def batch_predict(request):
                     records[i] = rec
 
                 if _api_is_healthy(timeout=10):
-                    r = httpx.post(f"{API_URL}/batch-predict", json={"applications": records}, timeout=None)
+                    params = {"model_type": selected_model} if selected_model else {}
+                    r = httpx.post(f"{API_URL}/batch-predict", params=params, json={"applications": records}, timeout=None)
                     r.raise_for_status()
                     data = r.json()
                     results = data.get("results", [])
@@ -205,6 +229,8 @@ def batch_predict(request):
         "records_json": records_json,
         "results_json": results_json,
         "job_id": job_id,
+        "available_models": available_models,
+        "selected_model": selected_model,
     })
 
 

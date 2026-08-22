@@ -14,6 +14,18 @@
             {% endif %}
             <form id="batchForm" method="post" enctype="multipart/form-data">
                 {% csrf_token %}
+                {% if available_models %}
+                <div class="mb-3">
+                    <label class="form-label" for="model_type">Model</label>
+                    <select class="form-select" id="model_type" name="model_type">
+                        {% for m in available_models %}
+                        <option value="{{ m.model_type }}" {% if selected_model == m.model_type %}selected{% endif %}>
+                            {{ m.model_type }}{% if m.is_champion %} (Champion){% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
                 <div class="mb-3">
                     <label class="form-label" for="{{ form.csv_file.id_for_label }}">{{ form.csv_file.label }}</label>
                     {{ form.csv_file }}
@@ -71,7 +83,10 @@
         {% if results %}
         <div class="card shadow-sm p-4">
             <div class="d-flex justify-content-between align-items-center mb-3">
-                <h4 class="h5 mb-0">Batch Results</h4>
+                <div>
+                    <h4 class="h5 mb-0">Batch Results</h4>
+                    {% if results.0.model_name %}<p class="text-muted small mb-0">Model: {{ results.0.model_name }}</p>{% endif %}
+                </div>
                 <button type="button" class="btn btn-success" onclick="downloadPredictedFile()">
                     <i class="bi bi-download me-2"></i>Download predicted file
                 </button>

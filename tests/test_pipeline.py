@@ -1,8 +1,11 @@
 import numpy as np
 import pandas as pd
 import pytest
-from src.pipeline import load_data, clean_data, build_preprocessor, prepare_data
+from sklearn.linear_model import LogisticRegression
+
+from src.pipeline import load_data, clean_data, build_preprocessor, build_full_pipeline, prepare_data
 from src.config import NUMERIC_FEATURES, CATEGORICAL_FEATURES, TARGET
+from src.features import GroupMedianImputer, AgeBinGroupImputer, IQRCapper, FeatureEngineer
 
 
 @pytest.fixture
@@ -49,8 +52,9 @@ def test_clean_data_clip_outliers():
 
 def test_preprocessor_fit(synthetic_df):
     X_train, *_ = prepare_data(synthetic_df, test_size=0.3, val_size=0.1)
+    engineered = FeatureEngineer().fit_transform(X_train)
     preprocessor = build_preprocessor()
-    X_t = preprocessor.fit_transform(X_train)
+    X_t = preprocessor.fit_transform(engineered)
     assert X_t.shape[0] == len(X_train)
     assert X_t.shape[1] > 0
 
@@ -66,11 +70,68 @@ def test_prepare_data_split_sizes(synthetic_df):
     assert len(y_test) == len(X_test)
 
 
+def test_feature_engineer_adds_expected_columns(synthetic_df):
+    X = synthetic_df[NUMERIC_FEATURES + CATEGORICAL_FEATURES]
+    engineered = FeatureEngineer().fit_transform(X)
+    for col in [
+        "loan_to_income_ratio", "debt_burden_ratio", "income_per_year_employed",
+        "credit_history_ratio", "emp_length_ratio", "log_person_income",
+        "log_loan_amnt", "age_bucket", "income_bucket",
+    ]:
+        assert col in engineered.columns
+    assert not engineered["loan_to_income_ratio"].isna().any()
+
+
+def test_group_median_imputer_fills_missing():
+    df = pd.DataFrame({
+        "loan_grade": ["A", "A", "B", "B", "B"],
+        "loan_int_rate": [5.0, 7.0, 10.0, 12.0, np.nan],
+    })
+    imputer = GroupMedianImputer(target_col="loan_int_rate", group_col="loan_grade")
+    result = imputer.fit_transform(df)
+    assert not result["loan_int_rate"].isna().any()
+    # Missing value belonged to grade B -> should be filled with grade B's median (11.0)
+    assert result.loc[4, "loan_int_rate"] == pytest.approx(11.0)
+
+
+def test_age_bin_group_imputer_fills_missing():
+    df = pd.DataFrame({
+        "person_age": [20, 22, 40, 42, 45],
+        "person_emp_length": [1.0, 3.0, 15.0, 17.0, np.nan],
+    })
+    imputer = AgeBinGroupImputer(target_col="person_emp_length", age_col="person_age", n_bins=2)
+    result = imputer.fit_transform(df)
+    assert not result["person_emp_length"].isna().any()
+
+
+def test_iqr_capper_bounds_outliers():
+    df = pd.DataFrame({"loan_amnt": [1000, 1100, 1050, 1200, 1000000]})
+    capper = IQRCapper(columns=["loan_amnt"])
+    capper.fit(df)
+    result = capper.transform(df)
+    lower, upper = capper.bounds_["loan_amnt"]
+    assert result["loan_amnt"].max() == pytest.approx(upper)
+    assert result["loan_amnt"].max() < 1000000
+
+
 def test_preprocessor_handles_missing_values(synthetic_df):
     df = synthetic_df.copy()
     df.loc[0, "person_emp_length"] = np.nan
     df.loc[1, "loan_grade"] = np.nan
     X = df[NUMERIC_FEATURES + CATEGORICAL_FEATURES]
+    engineered = FeatureEngineer().fit_transform(X)
     preprocessor = build_preprocessor()
-    X_t = preprocessor.fit_transform(X)
+    X_t = preprocessor.fit_transform(engineered)
     assert not np.isnan(X_t).any()
+
+
+def test_build_full_pipeline_end_to_end(synthetic_df):
+    X_train, X_val, *_rest, y_train, y_val, _y_test = prepare_data(synthetic_df, test_size=0.3, val_size=0.1)
+    # Lightweight classifier keeps this test fast; only pipeline wiring is under test.
+    pipeline = build_full_pipeline(LogisticRegression(max_iter=200))
+    pipeline.fit(X_train, y_train)
+    probs = pipeline.predict_proba(X_val)[:, 1]
+    assert len(probs) == len(X_val)
+    assert ((probs >= 0) & (probs <= 1)).all()
+    assert pipeline.named_steps["preprocessor"] is not None
+    assert pipeline.named_steps["classifier"] is not None

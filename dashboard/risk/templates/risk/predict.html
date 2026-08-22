@@ -13,6 +13,18 @@
             {% endif %}
             <form method="post">
                 {% csrf_token %}
+                {% if available_models %}
+                <div class="mb-3">
+                    <label class="form-label" for="model_type">Model</label>
+                    <select class="form-select" id="model_type" name="model_type">
+                        {% for m in available_models %}
+                        <option value="{{ m.model_type }}" {% if selected_model == m.model_type %}selected{% endif %}>
+                            {{ m.model_type }}{% if m.is_champion %} (Champion){% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                {% endif %}
                 <div class="row g-3">
                     {% for field in form %}
                     <div class="col-md-6">
@@ -43,6 +55,7 @@
                     </span>
                     <span class="badge badge-large bg-primary">{{ result.recommendation }}</span>
                 </div>
+                <p class="text-muted small mb-0">Model: {{ result.model_name }}</p>
                 <hr class="border-light">
                 <div class="chart-wrapper" style="height: 260px;">
                     <canvas id="shapChart"></canvas>
