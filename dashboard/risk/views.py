@@ -10,12 +10,16 @@ import pandas as pd
 from django.conf import settings
 from django.core.paginator import Paginator
 from django.db.models import Avg
+from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 
 from .forms import BatchPredictionForm, LoanApplicationForm
 from .models import CreditPrediction
 
+from src.config import CATEGORICAL_FEATURES, NUMERIC_FEATURES
+
+REQUIRED_BATCH_COLUMNS = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 
 API_URL = settings.API_URL
 
@@ -120,23 +124,36 @@ def _read_json(name):
     return {}
 
 
+def wipe_predictions(request):
+    if request.method == "POST":
+        count, _ = CreditPrediction.objects.all().delete()
+        messages.success(request, f"Cleared {count} prediction records. Starting fresh.")
+        return redirect("risk:history")
+    return redirect("risk:history")
+
+
 def batch_predict(request):
     results = None
     error = None
     summary = None
+    records = None
+    job_id = None
     if request.method == "POST":
         form = BatchPredictionForm(request.POST, request.FILES)
         if form.is_valid():
             try:
                 csv_file = request.FILES["csv_file"]
                 df = pd.read_csv(io.StringIO(csv_file.read().decode("utf-8")))
-                records = df.to_dict(orient="records")
 
-                numeric_cols = [
-                    "person_age", "person_income", "person_emp_length",
-                    "loan_amnt", "loan_int_rate", "loan_percent_income",
-                    "cb_person_cred_hist_length",
-                ]
+                missing_cols = [c for c in REQUIRED_BATCH_COLUMNS if c not in df.columns]
+                if missing_cols:
+                    raise ValueError(
+                        "CSV is missing required column(s): " + ", ".join(missing_cols)
+                        + ". Expected columns: " + ", ".join(REQUIRED_BATCH_COLUMNS)
+                    )
+
+                records = df.to_dict(orient="records")
+                numeric_cols = NUMERIC_FEATURES
 
                 # Convert NaN/None to JSON null and clip numeric values that are present
                 for i, rec in enumerate(records):
@@ -159,10 +176,11 @@ def batch_predict(request):
                     records[i] = rec
 
                 if _api_is_healthy(timeout=10):
-                    r = httpx.post(f"{API_URL}/batch-predict", json={"applications": records}, timeout=60)
+                    r = httpx.post(f"{API_URL}/batch-predict", json={"applications": records}, timeout=None)
                     r.raise_for_status()
                     data = r.json()
                     results = data.get("results", [])
+                    job_id = data.get("job_id")
                     summary = {
                         "predicted": data.get("predicted", len(results)),
                         "low": sum(1 for x in results if x["risk_level"] == "LOW"),
@@ -176,20 +194,30 @@ def batch_predict(request):
     else:
         form = BatchPredictionForm()
 
-    if results and request.method == "POST" and request.POST.get("download") == "1":
-        output = io.StringIO()
-        input_cols = list(records[0].keys()) if records else []
-        output_cols = ["probability", "risk_level", "recommendation"]
-        writer = csv.DictWriter(output, fieldnames=input_cols + output_cols)
-        writer.writeheader()
-        for rec, res in zip(records, results):
-            row = {col: res.get(col, rec.get(col, "")) for col in input_cols + output_cols}
-            writer.writerow(row)
-        response = HttpResponse(output.getvalue(), content_type="text/csv")
-        response["Content-Disposition"] = 'attachment; filename="batch_predictions.csv"'
-        return response
+    records_json = json.dumps(records or [])
+    results_json = json.dumps(results or [])
 
-    return render(request, "risk/batch.html", {"form": form, "results": results, "summary": summary, "error": error})
+    return render(request, "risk/batch.html", {
+        "form": form,
+        "results": results,
+        "summary": summary,
+        "error": error,
+        "records_json": records_json,
+        "results_json": results_json,
+        "job_id": job_id,
+    })
+
+
+def batch_save_progress(request, job_id):
+    try:
+        r = httpx.get(f"{API_URL}/batch-save-progress/{job_id}", timeout=30)
+        if r.status_code == 404:
+            return JsonResponse({"status": "not_found"}, status=404)
+        r.raise_for_status()
+        return JsonResponse(r.json())
+    except Exception as e:
+        # Transient connectivity issue reaching the API; not a real job failure.
+        return JsonResponse({"status": "retry", "error": str(e)}, status=200)
 
 
 def model_stats(request):

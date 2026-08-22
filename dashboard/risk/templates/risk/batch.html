@@ -8,7 +8,7 @@
     <div class="col-lg-5">
         <div class="card shadow-sm p-4">
             <h2 class="mb-4 h4"><i class="bi bi-file-earmark-arrow-up me-2"></i>Batch Prediction</h2>
-            <p class="text-muted">Upload a CSV with multiple applicants. The CSV columns must match the model feature names.</p>
+            <p class="text-muted">Upload a CSV with the same columns used for training, then click <strong>Predict Batch</strong>.</p>
             {% if error %}
             <div class="alert alert-danger">{{ error }}</div>
             {% endif %}
@@ -19,8 +19,7 @@
                     {{ form.csv_file }}
                 </div>
                 <div class="d-grid gap-2">
-                    <button type="submit" class="btn btn-primary w-100" name="download" value="0"><i class="bi bi-lightning-charge me-2"></i>Predict Batch</button>
-                    <button type="submit" class="btn btn-outline-primary w-100" name="download" value="1"><i class="bi bi-download me-2"></i>Predict &amp; Download CSV</button>
+                    <button type="submit" class="btn btn-primary w-100" id="predictBtn"><i class="bi bi-lightning-charge me-2"></i>Predict Batch</button>
                 </div>
             </form>
 
@@ -41,20 +40,14 @@
                     const progressBar = document.getElementById('progressBar');
                     const progressPercent = document.getElementById('progressPercent');
                     const progressLabel = document.getElementById('progressLabel');
-                    const buttons = form.querySelectorAll('button');
+                    const button = document.getElementById('predictBtn');
 
                     form.addEventListener('submit', function(e) {
                         const fileInput = form.querySelector('input[name="csv_file"]');
                         const file = fileInput ? fileInput.files[0] : null;
-                        const isDownload = form.querySelector('button[name="download"][value="1"]:active') !== null
-                            || document.activeElement && document.activeElement.value === '1';
-
-                        progressLabel.textContent = isDownload
-                            ? 'Preparing CSV download, please wait...'
-                            : 'Predicting, please wait...';
 
                         progressArea.classList.remove('d-none');
-                        buttons.forEach(btn => btn.disabled = true);
+                        button.disabled = true;
 
                         const rows = file ? Math.max(1, Math.round(file.size / 55)) : 1;
                         const duration = Math.max(2000, Math.min(rows * 120, 12000));
@@ -77,17 +70,37 @@
     <div class="col-lg-7">
         {% if results %}
         <div class="card shadow-sm p-4">
-            <h4 class="h5 mb-3">Batch Results</h4>
-            <div class="row g-2 mb-3">
-                <div class="col-4"><div class="card text-center p-2"><h6 class="text-muted">Total</h6><strong>{{ summary.predicted }}</strong></div></div>
-                <div class="col-4"><div class="card text-center p-2 border-success"><h6 class="text-success">Low</h6><strong>{{ summary.low }}</strong></div></div>
-                <div class="col-4"><div class="card text-center p-2 border-danger"><h6 class="text-danger">High</h6><strong>{{ summary.high }}</strong></div></div>
+            <div class="d-flex justify-content-between align-items-center mb-3">
+                <h4 class="h5 mb-0">Batch Results</h4>
+                <button type="button" class="btn btn-success" onclick="downloadPredictedFile()">
+                    <i class="bi bi-download me-2"></i>Download predicted file
+                </button>
             </div>
-            <div class="table-responsive">
+
+            <div class="row g-2 mb-4">
+                <div class="col-6 col-md-3"><div class="card text-center p-2"><h6 class="text-muted">Total</h6><strong class="h5">{{ summary.predicted }}</strong></div></div>
+                <div class="col-6 col-md-3"><div class="card text-center p-2 border-success"><h6 class="text-success">Low</h6><strong class="h5">{{ summary.low }}</strong></div></div>
+                <div class="col-6 col-md-3"><div class="card text-center p-2 border-warning"><h6 class="text-warning text-dark">Medium</h6><strong class="h5">{{ summary.medium }}</strong></div></div>
+                <div class="col-6 col-md-3"><div class="card text-center p-2 border-danger"><h6 class="text-danger">High</h6><strong class="h5">{{ summary.high }}</strong></div></div>
+            </div>
+
+            {% if job_id %}
+            <div id="saveProgressArea" class="mb-4">
+                <div class="d-flex justify-content-between mb-1">
+                    <span class="text-muted" id="saveProgressLabel">Saving to database...</span>
+                    <span id="saveProgressCount" class="text-muted">0 / {{ summary.predicted }} (0%)</span>
+                </div>
+                <div class="progress" style="height: 16px;">
+                    <div id="saveProgressBar" class="progress-bar bg-info progress-bar-striped progress-bar-animated" role="progressbar" style="width: 0%"></div>
+                </div>
+            </div>
+            {% endif %}
+
+            <div class="table-responsive" style="max-height: 300px;">
                 <table class="table table-hover table-sm align-middle">
                     <thead>
                         <tr>
-                            <th>ID</th>
+                            <th>#</th>
                             <th>Probability</th>
                             <th>Risk</th>
                             <th>Recommendation</th>
@@ -96,7 +109,7 @@
                     <tbody>
                         {% for r in results %}
                         <tr>
-                            <td>{{ r.id }}</td>
+                            <td>{{ forloop.counter }}</td>
                             <td>{{ r.probability|multiply:100|floatformat:2 }}%</td>
                             <td>
                                 <span class="badge {% if r.risk_level == 'LOW' %}bg-success{% elif r.risk_level == 'MEDIUM' %}bg-warning text-dark{% else %}bg-danger{% endif %}">
@@ -113,9 +126,94 @@
         {% else %}
         <div class="card shadow-sm p-5 text-center text-muted">
             <i class="bi bi-upload display-4 mb-3"></i>
-            <p>Upload a CSV to get batch predictions for multiple applicants.</p>
+            <p>Upload a CSV and click <strong>Predict Batch</strong> to see stats and download the predicted file.</p>
         </div>
         {% endif %}
     </div>
 </div>
+
+<script id="records-data" type="application/json">{{ records_json|safe }}</script>
+<script id="results-data" type="application/json">{{ results_json|safe }}</script>
+{% if job_id %}
+<script>
+    (function() {
+        const progressUrl = "{% url 'risk:batch_save_progress' job_id=job_id %}";
+        const bar = document.getElementById('saveProgressBar');
+        const count = document.getElementById('saveProgressCount');
+        const label = document.getElementById('saveProgressLabel');
+
+        function poll() {
+            fetch(progressUrl)
+                .then(r => r.json())
+                .then(data => {
+                    const total = data.total || 1;
+                    const saved = data.saved || 0;
+                    const pct = Math.min(100, Math.round((saved / total) * 100));
+                    bar.style.width = pct + '%';
+                    count.textContent = saved + ' / ' + total + ' (' + pct + '%)';
+
+                    if (data.status === 'done') {
+                        label.textContent = 'Saved to database';
+                        bar.classList.remove('progress-bar-animated');
+                        bar.classList.remove('bg-info');
+                        bar.classList.add('bg-success');
+                        return;
+                    }
+                    // "error" here means the backend job itself failed (not a network blip).
+                    if (data.status === 'error' && data.total) {
+                        label.textContent = 'Error saving to database';
+                        bar.classList.remove('progress-bar-animated');
+                        bar.classList.add('bg-danger');
+                        return;
+                    }
+                    // "retry" or "not_found" (job not registered yet) -> keep polling indefinitely.
+                    setTimeout(poll, 1000);
+                })
+                .catch(() => setTimeout(poll, 1500));
+        }
+        poll();
+    })();
+</script>
+{% endif %}
+<script>
+    function downloadPredictedFile() {
+        const records = JSON.parse(document.getElementById('records-data').textContent || '[]');
+        const results = JSON.parse(document.getElementById('results-data').textContent || '[]');
+        if (!records.length || !results.length) return;
+
+        const inputCols = Object.keys(records[0]);
+        const outputCols = ['approve_or_reject', 'risk_category', 'probability_of_default'];
+        const headers = inputCols.concat(outputCols);
+        const csvRows = [headers];
+
+        for (let i = 0; i < records.length; i++) {
+            const rec = records[i];
+            const res = results[i] || {};
+            const row = inputCols.map(c => rec[c] !== null && rec[c] !== undefined ? rec[c] : '');
+            row.push(res.recommendation || '');
+            row.push(res.risk_level || '');
+            const prob = res.probability;
+            row.push(typeof prob === 'number' ? prob.toFixed(4) : (prob || ''));
+            csvRows.push(row);
+        }
+
+        const csv = csvRows.map(r => r.map(v => {
+            const s = String(v === null || v === undefined ? '' : v);
+            if (s.includes(',') || s.includes('"') || s.includes('\n')) {
+                return '"' + s.replace(/"/g, '""') + '"';
+            }
+            return s;
+        }).join(',')).join('\n');
+
+        const blob = new Blob([csv], { type: 'text/csv' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'predicted_file.csv';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+    }
+</script>
 {% endblock %}

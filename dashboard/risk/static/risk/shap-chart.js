@@ -19,6 +19,10 @@ function renderShapChart(canvasId, data) {
     const backgroundColors = values.map(v => v >= 0 ? 'rgba(220, 53, 69, 0.8)' : 'rgba(25, 135, 84, 0.8)');
     const borderColors = values.map(v => v >= 0 ? 'rgba(220, 53, 69, 1)' : 'rgba(25, 135, 84, 1)');
 
+    const textColor = getThemeColor('--text', '#e2e8f0');
+    const tickColor = getThemeColor('--chart-tick', '#94a3b8');
+    const gridColor = getThemeColor('--chart-grid', 'rgba(255, 255, 255, 0.1)');
+
     new Chart(canvas, {
         type: 'bar',
         data: {
@@ -38,16 +42,16 @@ function renderShapChart(canvasId, data) {
             maintainAspectRatio: false,
             plugins: {
                 legend: { display: false },
-                title: { display: true, text: 'Risk Drivers (SHAP-style)', color: '#e2e8f0' }
+                title: { display: true, text: 'Risk Drivers (SHAP-style)', color: textColor }
             },
             scales: {
                 x: {
-                    grid: { color: 'rgba(255, 255, 255, 0.1)' },
-                    ticks: { color: '#94a3b8' }
+                    grid: { color: gridColor },
+                    ticks: { color: tickColor }
                 },
                 y: {
                     grid: { display: false },
-                    ticks: { color: '#e2e8f0' }
+                    ticks: { color: textColor }
                 }
             }
         }

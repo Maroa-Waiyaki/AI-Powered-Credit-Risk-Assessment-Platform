@@ -26,7 +26,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def build_model():
+def build_model(scale_pos_weight: float = 1.0):
     return XGBClassifier(
         n_estimators=300,
         max_depth=5,
@@ -37,6 +37,7 @@ def build_model():
         eval_metric="logloss",
         random_state=42,
         n_jobs=-1,
+        scale_pos_weight=scale_pos_weight,
     )
 
 
@@ -68,8 +69,16 @@ def main():
     df = load_data(DATA_PATH)
     X_train, X_val, X_test, y_train, y_val, y_test = prepare_data(df)
 
+    neg_count = int((y_train == 0).sum())
+    pos_count = int((y_train == 1).sum())
+    scale_pos_weight = neg_count / pos_count if pos_count > 0 else 1.0
+    logger.info(
+        "Class balance in training set: %d negative / %d positive (scale_pos_weight=%.3f)",
+        neg_count, pos_count, scale_pos_weight,
+    )
+
     preprocessor = build_preprocessor()
-    classifier = build_model()
+    classifier = build_model(scale_pos_weight=scale_pos_weight)
     model = Pipeline([("preprocessor", preprocessor), ("classifier", classifier)])
 
     logger.info("Training XGBoost model...")
@@ -143,17 +152,19 @@ def main():
     with mlflow.start_run(run_name="xgboost_credit_risk_v1") as run:
         mlflow.log_params(
             {
-                "n_estimators": 300,
-                "max_depth": 5,
-                "learning_rate": 0.05,
-                "subsample": 0.9,
-                "colsample_bytree": 0.9,
-                "objective": "binary:logistic",
+                **classifier.get_params(),
                 "features_numeric": NUMERIC_FEATURES,
                 "features_categorical": CATEGORICAL_FEATURES,
             }
         )
         mlflow.log_metrics(metrics)
+
+        # Persist run_id alongside metrics so served predictions can be traced
+        # back to the exact training run that produced the model.
+        metrics_with_run = {**metrics, "mlflow_run_id": run.info.run_id}
+        with open(MODELS_DIR / "metrics.json", "w") as f:
+            json.dump(metrics_with_run, f, indent=2)
+
         mlflow.log_artifact(str(MODELS_DIR / "metrics.json"))
         shap_path = ARTIFACTS_DIR / "shap_summary.png"
         if shap_path.exists():

@@ -112,6 +112,7 @@
     const avgProb = parseFloat(document.getElementById('avg-prob-data').textContent);
     const countsData = JSON.parse(document.getElementById('counts-data').textContent);
     document.addEventListener('DOMContentLoaded', function() {
+        const textColor = getThemeColor('--text', '#e2e8f0');
         setGauge(avgProb);
         const ctx = document.getElementById('riskDonut').getContext('2d');
         new Chart(ctx, {
@@ -128,7 +129,7 @@
             options: {
                 responsive: true,
                 maintainAspectRatio: false,
-                plugins: { legend: { position: 'right', labels: { color: '#e2e8f0' } } }
+                plugins: { legend: { position: 'right', labels: { color: textColor } } }
             }
         });
     });

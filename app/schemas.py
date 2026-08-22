@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class LoanApplication(BaseModel):
@@ -18,6 +18,8 @@ class LoanApplication(BaseModel):
 
 
 class PredictionResponse(LoanApplication):
+    model_config = ConfigDict(protected_namespaces=())
+
     id: Optional[int] = None
     created_at: Optional[datetime] = None
     probability: float

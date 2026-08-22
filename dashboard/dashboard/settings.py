@@ -1,9 +1,16 @@
 import os
+import sys
 from pathlib import Path
 
 import environ
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Allow importing the shared `src` package (feature config, prediction helpers)
+# from the Django app, since manage.py's own sys.path[0] does not include it.
+PROJECT_ROOT = BASE_DIR.parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 env = environ.Env(
     DEBUG=(bool, True),

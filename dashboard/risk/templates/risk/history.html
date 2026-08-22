@@ -4,7 +4,13 @@
 {% block title %}History | Credit Risk AI{% endblock %}
 
 {% block content %}
-<h2 class="mb-4">Prediction History</h2>
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2 class="mb-0">Prediction History</h2>
+    <form method="post" action="{% url 'risk:wipe' %}" onsubmit="return confirm('Are you sure you want to delete all prediction history? This cannot be undone.');">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger"><i class="bi bi-trash me-2"></i>Wipe all data</button>
+    </form>
+</div>
 <table class="table table-hover table-sm align-middle">
     <thead>
         <tr>

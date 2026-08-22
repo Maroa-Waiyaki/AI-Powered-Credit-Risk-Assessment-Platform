@@ -2,6 +2,8 @@ import json
 import logging
 import math
 import os
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, List, Optional
@@ -9,16 +11,17 @@ from typing import Any, List, Optional
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.db import Base, engine, get_db
+from app.db import Base, SessionLocal, engine, get_db
 from app.models import Prediction
 from app.schemas import LoanApplication, PredictionResponse, BatchPredictionRequest
 from src.config import CATEGORICAL_FEATURES, MODELS_DIR, NUMERIC_FEATURES
+from src.predict import predict_batch
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -31,6 +34,18 @@ feature_names: List[str] = []
 explainer: Optional[Any] = None
 _model_name = "CreditRiskXGBoost"
 _model_version = "1.0.0"
+
+# In-memory tracking of background batch-save jobs: job_id -> {total, saved, status, updated_at}
+_batch_jobs: dict = {}
+_BATCH_SAVE_CHUNK = 100
+_BATCH_JOB_TTL_SECONDS = 3600  # evict finished/stale jobs after 1 hour
+
+
+def _cleanup_stale_batch_jobs():
+    cutoff = time.time() - _BATCH_JOB_TTL_SECONDS
+    stale_ids = [jid for jid, job in _batch_jobs.items() if job.get("updated_at", 0) < cutoff]
+    for jid in stale_ids:
+        _batch_jobs.pop(jid, None)
 
 
 def _to_finite(value: float, default: float = 0.0) -> float:
@@ -180,24 +195,78 @@ def predict(app_data: LoanApplication, db: Session = Depends(get_db)):
     )
 
 
+def _save_batch_background(job_id: str, applications: list, results: list):
+    db = SessionLocal()
+    try:
+        total = len(results)
+        for start in range(0, total, _BATCH_SAVE_CHUNK):
+            chunk_apps = applications[start:start + _BATCH_SAVE_CHUNK]
+            chunk_results = results[start:start + _BATCH_SAVE_CHUNK]
+            records = [
+                Prediction(
+                    input_data=app.model_dump(),
+                    probability=res["probability"],
+                    risk_level=res["risk_level"],
+                    recommendation=res["recommendation"],
+                    explanation=[],
+                    model_name=_model_name,
+                    model_version=_model_version,
+                )
+                for app, res in zip(chunk_apps, chunk_results)
+            ]
+            db.add_all(records)
+            db.commit()
+            _batch_jobs[job_id]["saved"] = min(start + _BATCH_SAVE_CHUNK, total)
+            _batch_jobs[job_id]["updated_at"] = time.time()
+        _batch_jobs[job_id]["status"] = "done"
+        _batch_jobs[job_id]["updated_at"] = time.time()
+    except Exception as e:
+        logger.exception("Batch save job %s failed: %s", job_id, e)
+        _batch_jobs[job_id]["status"] = "error"
+        _batch_jobs[job_id]["error"] = str(e)
+        _batch_jobs[job_id]["updated_at"] = time.time()
+    finally:
+        db.close()
+
+
 @app.post("/batch-predict")
-def batch_predict(payload: BatchPredictionRequest, db: Session = Depends(get_db)):
+def batch_predict(payload: BatchPredictionRequest, background_tasks: BackgroundTasks):
+    applications = payload.applications
+    df = pd.DataFrame([app.model_dump() for app in applications])
+    df = df.where(pd.notna(df), np.nan)
+    df[NUMERIC_FEATURES] = df[NUMERIC_FEATURES].apply(pd.to_numeric, errors="coerce")
+    raw_preds, raw_probs = predict_batch(df)
+
     results = []
-    for app_data in payload.applications:
-        result = _predict_one(app_data)
-        record = Prediction(
-            input_data=app_data.model_dump(),
-            probability=result["probability"],
-            risk_level=result["risk_level"],
-            recommendation=result["recommendation"],
-            explanation=result["explanation"],
+    for app, prob in zip(applications, raw_probs):
+        probability = _to_finite(float(prob))
+        risk, recommendation = _risk_recommendation(probability)
+        results.append(PredictionResponse(
+            **app.model_dump(),
+            probability=probability,
+            risk_level=risk,
+            recommendation=recommendation,
+            explanation=[],
             model_name=_model_name,
             model_version=_model_version,
-        )
-        db.add(record)
-        results.append(PredictionResponse(**result, model_name=_model_name, model_version=_model_version))
-    db.commit()
-    return {"predicted": len(results), "results": [r.model_dump() for r in results]}
+        ))
+
+    result_dicts = [r.model_dump() for r in results]
+
+    _cleanup_stale_batch_jobs()
+    job_id = str(uuid.uuid4())
+    _batch_jobs[job_id] = {"total": len(results), "saved": 0, "status": "running", "updated_at": time.time()}
+    background_tasks.add_task(_save_batch_background, job_id, applications, result_dicts)
+
+    return {"predicted": len(results), "results": result_dicts, "job_id": job_id}
+
+
+@app.get("/batch-save-progress/{job_id}")
+def batch_save_progress(job_id: str):
+    job = _batch_jobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job
 
 
 @app.get("/predictions")

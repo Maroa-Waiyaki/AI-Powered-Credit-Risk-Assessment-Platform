@@ -202,3 +202,99 @@ footer {
 .card-title, .h5, .h6, .display-6 {
     color: var(--text);
 }
+
+h1, h2, h3, h4, h5, h6, p, span, label, th, td, li {
+    color: var(--text);
+}
+
+h6.text-muted, .text-muted {
+    color: var(--text-muted) !important;
+}
+
+a {
+    color: var(--primary);
+}
+
+a:hover {
+    color: var(--accent);
+}
+
+.pagination .page-link {
+    color: var(--text);
+    background-color: var(--panel);
+    border-color: var(--border);
+}
+
+.pagination .page-link:hover {
+    color: var(--text);
+    background-color: var(--table-hover);
+    border-color: var(--border);
+}
+
+.pagination .page-item.active .page-link {
+    color: #fff;
+    background-color: var(--primary);
+    border-color: var(--primary);
+}
+
+.pagination .page-item.disabled .page-link {
+    color: var(--text-muted);
+    background-color: var(--panel);
+    border-color: var(--border);
+}
+
+.alert {
+    color: var(--text) !important;
+}
+
+.alert-success {
+    background-color: rgba(25, 135, 84, 0.15);
+    border-color: rgba(25, 135, 84, 0.4);
+}
+
+.alert-danger {
+    background-color: rgba(220, 53, 69, 0.15);
+    border-color: rgba(220, 53, 69, 0.4);
+}
+
+.alert-warning {
+    background-color: rgba(255, 193, 7, 0.15);
+    border-color: rgba(255, 193, 7, 0.4);
+}
+
+.alert-info {
+    background-color: rgba(13, 202, 240, 0.15);
+    border-color: rgba(13, 202, 240, 0.4);
+}
+
+.btn-close {
+    filter: invert(1) grayscale(100%) brightness(200%);
+}
+
+html[data-theme="light"] .btn-close {
+    filter: none;
+}
+
+.table {
+    color: var(--text) !important;
+    --bs-table-color: var(--text) !important;
+    --bs-table-border-color: var(--border) !important;
+    --bs-table-bg: transparent !important;
+    --bs-table-hover-color: var(--text) !important;
+    --bs-table-hover-bg: var(--table-hover) !important;
+}
+
+.table th {
+    color: var(--text-muted) !important;
+    --bs-table-color: var(--text-muted) !important;
+}
+
+.table td {
+    color: var(--text) !important;
+    --bs-table-color: var(--text) !important;
+}
+
+.table-hover tbody tr:hover td,
+.table-hover tbody tr:hover th {
+    color: var(--text) !important;
+}

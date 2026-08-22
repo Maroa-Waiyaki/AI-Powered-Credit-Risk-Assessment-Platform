@@ -48,6 +48,8 @@
     const recentData = JSON.parse(document.getElementById('recent-data').textContent);
     const countsData = JSON.parse(document.getElementById('counts-data').textContent);
     document.addEventListener('DOMContentLoaded', function() {
+        const tickColor = getThemeColor('--chart-tick', '#94a3b8');
+        const gridColor = getThemeColor('--chart-grid', 'rgba(255, 255, 255, 0.1)');
         const ctx = document.getElementById('riskChart').getContext('2d');
         new Chart(ctx, {
             type: 'line',
@@ -68,8 +70,8 @@
                 responsive: true,
                 maintainAspectRatio: false,
                 scales: {
-                    x: { grid: { color: 'rgba(255, 255, 255, 0.1)' }, ticks: { color: '#94a3b8' } },
-                    y: { beginAtZero: true, max: 1, grid: { color: 'rgba(255, 255, 255, 0.1)' }, ticks: { color: '#94a3b8' } }
+                    x: { grid: { color: gridColor }, ticks: { color: tickColor } },
+                    y: { beginAtZero: true, max: 1, grid: { color: gridColor }, ticks: { color: tickColor } }
                 },
                 plugins: { legend: { display: false } }
             }

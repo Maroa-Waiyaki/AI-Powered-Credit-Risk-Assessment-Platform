@@ -71,6 +71,9 @@
 <script>
     const featuresData = JSON.parse(document.getElementById('features-data').textContent);
     document.addEventListener('DOMContentLoaded', function() {
+        const textColor = getThemeColor('--text', '#e2e8f0');
+        const tickColor = getThemeColor('--chart-tick', '#94a3b8');
+        const gridColor = getThemeColor('--chart-grid', 'rgba(255, 255, 255, 0.1)');
         const ctx = document.getElementById('importanceChart').getContext('2d');
         new Chart(ctx, {
             type: 'bar',
@@ -91,8 +94,8 @@
                 maintainAspectRatio: false,
                 plugins: { legend: { display: false } },
                 scales: {
-                    x: { grid: { color: 'rgba(255, 255, 255, 0.1)' }, ticks: { color: '#94a3b8' } },
-                    y: { grid: { display: false }, ticks: { color: '#e2e8f0' } }
+                    x: { grid: { color: gridColor }, ticks: { color: tickColor } },
+                    y: { grid: { display: false }, ticks: { color: textColor } }
                 }
             }
         });
